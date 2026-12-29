@@ -1052,7 +1052,7 @@ private fun SettingsScreen(lang: String, onLanguage: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("Log pembaruan", "Update log"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(t("Versi 0.3.1 Android", "Version 0.3.1 Android"), color = Accent, fontWeight = FontWeight.Bold)
+                Text(t("Versi 0.3.2 Android", "Version 0.3.2 Android"), color = Accent, fontWeight = FontWeight.Bold)
                 Text(
                     t(
                         "Highlight lirik sekarang berpindah mengikuti suara penyanyi seperti versi web: baris yang sedang dinyanyikan menyala, daftar lirik bergeser sendiri, dan baris lirik bisa ditekan untuk melompat ke bagian itu. Waktu lirik diambil dari lirik sinkron LRCLIB atau subtitle video resminya.",

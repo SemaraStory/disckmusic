@@ -866,10 +866,10 @@ object MusicApi {
             return cached.first
         }
         val ordered = (listOfNotNull(lastGoodBase) + piped).distinct().take(5)
-        val completion = ExecutorCompletionService<Pair<String, String?>>(racePool)
+        val completion = ExecutorCompletionService<Pair<String?, String?>>(racePool)
         var tasks = 0
         for (base in ordered) {
-            completion.submit(Callable {
+            completion.submit(Callable<Pair<String?, String?>> {
                 fetchAudioUrl("$base/streams/$videoId")?.let { it to base }
                     ?: (null as String? to null)
             })
@@ -878,7 +878,7 @@ object MusicApi {
         if (proxyBase.isNotBlank()) {
             for (base in ordered.take(3)) {
                 val target = "$base/streams/$videoId"
-                completion.submit(Callable {
+                completion.submit(Callable<Pair<String?, String?>> {
                     fetchAudioUrl(proxyBase.trimEnd('/') + "?url=" + enc(target))
                         ?.let { it to null } ?: (null as String? to null)
                 })
