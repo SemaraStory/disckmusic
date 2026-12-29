@@ -1,0 +1,33 @@
+RANCANGAN DISCKMUSIC ANDROID
+
+Bahasa dan alat, sama seperti Metrolist:
+- Kotlin, bahasa resmi Android
+- Jetpack Compose untuk tampilan, khusus HP satu tangan
+- Media3 ExoPlayer untuk memutar lagu
+- MediaSessionService supaya lagu jalan di latar belakang dan
+  muncul kontrolnya di notifikasi serta layar kunci
+
+Desain khusus mobile:
+- Menu bawah 4 tab: Beranda, Cari, Koleksi, Pengaturan
+- Mini player menempel di atas menu bawah, ketuk untuk pemutar penuh
+- Pemutar penuh: sampul besar, tombol Kembali dan Cari di atas,
+  acak, sebelumnya, putar/jeda besar, berikutnya, ulang, lirik
+- Daftar lagu satu kolom, sampul 54dp, tombol suka di kanan
+- Profil artis: banner, foto bulat, deskripsi singkat, Putar semua, Acak
+
+Data lagu, jalur yang sama dengan web:
+- Pencarian dan profil artis lewat server Piped dan Invidious bergantian
+- Alamat audio dicari tepat sebelum lagu diputar, disimpan 20 menit
+- Proxy pribadi Cloudflare dicoba duluan bila diisi di Pengaturan
+- Aturan pencarian sama dengan web v2.6: judul lagu menampilkan semua
+  versi, nama artis persis menampilkan profil dan hanya lagu dia
+
+Penyimpanan di HP:
+- Suka, riwayat, bahasa, dan proxy tersimpan lokal
+- Tahap berikutnya: download offline dan upload MP3
+
+Struktur kode:
+- MainActivity.kt : seluruh tampilan Compose
+- MusicApi.kt     : pencarian, profil artis, lirik, alamat audio
+- PlaybackService.kt : pemutar latar belakang dan notifikasi
+- Store.kt        : penyimpanan lokal
