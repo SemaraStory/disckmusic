@@ -500,7 +500,9 @@ object MusicApi {
         if (cueTimes.size < 3 || nonBlank.size < 3) return plain
         val result = plain.lines.toMutableList()
         var lastTime = -1L
-        for ((order, index) in nonBlank.withIndex()) {
+        for (entry in nonBlank.withIndex()) {
+            val order = entry.index
+            val index = entry.value
             val fraction = if (nonBlank.size == 1) 0.0
                 else order.toDouble() / (nonBlank.size - 1).toDouble()
             val cueIndex = (fraction * (cueTimes.size - 1) + 0.5).toInt()
@@ -523,20 +525,15 @@ object MusicApi {
         val artist = song.artist
         var plainFallback: SyncedLyrics? = null
 
-        fun consider(result: SyncedLyrics?): SyncedLyrics? {
-            if (result == null) return null
-            if (result.synced) return result
-            if (plainFallback == null) plainFallback = result
-            return null
-        }
-
         for (title in candidates) {
             val body = get(
                 "https://lrclib.net/api/get?artist_name=${enc(artist)}&track_name=${enc(title)}" +
                     if (song.durationSec > 0) "&duration=${song.durationSec}" else ""
             ) ?: continue
             try {
-                consider(lyricsFromLrclibObject(JSONObject(body)))?.let { return it }
+                val result = lyricsFromLrclibObject(JSONObject(body))
+                if (result != null && result.synced) return result
+                if (plainFallback == null) plainFallback = result
             } catch (e: Exception) { /* lanjut */ }
         }
 
@@ -564,7 +561,9 @@ object MusicApi {
                     }
                 }
                 if (best != null && bestScore >= 50) {
-                    consider(lyricsFromLrclibObject(best))?.let { return it }
+                    val result = lyricsFromLrclibObject(best)
+                    if (result != null && result.synced) return result
+                    if (plainFallback == null) plainFallback = result
                 }
             } catch (e: Exception) { /* lanjut */ }
         }
@@ -578,7 +577,9 @@ object MusicApi {
                     if (normalizeName(item.optString("artistName")) == normalizeName(artist) ||
                         normalizeName(item.optString("trackName")) == normalizeName(title)
                     ) {
-                        consider(lyricsFromLrclibObject(item))?.let { return it }
+                        val result = lyricsFromLrclibObject(item)
+                        if (result != null && result.synced) return result
+                        if (plainFallback == null) plainFallback = result
                     }
                 }
             } catch (e: Exception) { /* lanjut */ }
@@ -586,7 +587,8 @@ object MusicApi {
 
         val subtitle = subtitleLyrics(song.id)
         if (subtitle != null) {
-            val (subLyrics, manual) = subtitle
+            val subLyrics = subtitle.first
+            val manual = subtitle.second
             val fallback = plainFallback
             if (manual || fallback == null) return subLyrics
             return alignPlainToCues(fallback, subLyrics)
@@ -643,7 +645,7 @@ object MusicApi {
                 for (sub in ordered.take(3)) {
                     val raw = get(sub.first) ?: continue
                     val timed = parseSubtitleTimed(raw)
-                    if (timed.sumOf { it.text.length } >= 80) {
+                    if (timed.fold(0) { acc, line -> acc + line.text.length } >= 80) {
                         return SyncedLyrics(timed, true) to !sub.third
                     }
                     val plain = parseSubtitle(raw)

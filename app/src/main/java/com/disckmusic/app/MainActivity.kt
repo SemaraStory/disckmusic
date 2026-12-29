@@ -931,7 +931,7 @@ private fun LyricsView(
     }
 
     // Sedikit dimajukan supaya highlight terasa pas saat suara masuk.
-    val activeIndex = effectiveTimes.indexOfLast { it in 0..(position + 250) }
+    val activeIndex = effectiveTimes.indexOfLast { it >= 0 && it <= position + 250 }
     val listState = rememberLazyListState()
 
     LaunchedEffect(activeIndex) {
@@ -949,12 +949,10 @@ private fun LyricsView(
         itemsIndexed(lines) { index, line ->
             val active = index == activeIndex
             val background by animateColorAsState(
-                targetValue = if (active) Color(0x33FF2E63) else Color.Transparent,
-                label = "lyricBackground"
+                targetValue = if (active) Color(0x33FF2E63) else Color.Transparent
             )
             val foreground by animateColorAsState(
-                targetValue = if (active) Color.White else Muted,
-                label = "lyricForeground"
+                targetValue = if (active) Color.White else Muted
             )
             if (line.text.isBlank()) {
                 Spacer(Modifier.height(14.dp))
@@ -1054,7 +1052,7 @@ private fun SettingsScreen(lang: String, onLanguage: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("Log pembaruan", "Update log"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(t("Versi 0.3 Android", "Version 0.3 Android"), color = Accent, fontWeight = FontWeight.Bold)
+                Text(t("Versi 0.3.1 Android", "Version 0.3.1 Android"), color = Accent, fontWeight = FontWeight.Bold)
                 Text(
                     t(
                         "Highlight lirik sekarang berpindah mengikuti suara penyanyi seperti versi web: baris yang sedang dinyanyikan menyala, daftar lirik bergeser sendiri, dan baris lirik bisa ditekan untuk melompat ke bagian itu. Waktu lirik diambil dari lirik sinkron LRCLIB atau subtitle video resminya.",
