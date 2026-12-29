@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -188,8 +191,22 @@ private fun DisckmusicApp() {
                 shuffleOn = c.shuffleModeEnabled
                 repeatOn = c.repeatMode != Player.REPEAT_MODE_OFF
             }
-            delay(500)
+            delay(200)
         }
+    }
+
+    DisposableEffect(controller) {
+        val c = controller
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentId = mediaItem?.mediaId
+            }
+        }
+        c?.addListener(listener)
+        onDispose { c?.removeListener(listener) }
     }
 
     fun playQueue(list: List<Song>, index: Int) {
@@ -217,6 +234,7 @@ private fun DisckmusicApp() {
         currentId = list[index].id
         Store.addHistory(context, list[index])
         history = Store.history(context)
+        MusicApi.prefetch(list.drop(index + 1).take(2).map { it.id }, Store.proxy(context))
     }
 
     fun toggleLike(song: Song) {
@@ -264,7 +282,7 @@ private fun DisckmusicApp() {
     LaunchedEffect(Unit) {
         loading = true
         try {
-            homeSongs = MusicApi.trending()
+            homeSongs = MusicApi.home()
         } catch (e: Exception) {
             error = t("Server lagu sedang sibuk.", "Music servers are busy.")
         } finally {
@@ -287,6 +305,7 @@ private fun DisckmusicApp() {
                             isPlaying = isPlaying,
                             onClick = { showPlayer = true },
                             onTogglePlay = {
+                                isPlaying = !isPlaying
                                 controller?.let { if (it.isPlaying) it.pause() else it.play() }
                             },
                             onNext = { controller?.seekToNextMediaItem() }
@@ -465,7 +484,10 @@ private fun DisckmusicApp() {
                     showPlayer = false
                     tab = Tab.SEARCH
                 },
-                onTogglePlay = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                onTogglePlay = {
+                    isPlaying = !isPlaying
+                    controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                },
                 onNext = { controller?.seekToNextMediaItem() },
                 onPrevious = { controller?.seekToPreviousMediaItem() },
                 onSeek = { controller?.seekTo(it) },
@@ -710,15 +732,22 @@ private fun FullPlayer(
     onRepeat: () -> Unit
 ) {
     var showLyrics by remember(song.id) { mutableStateOf(false) }
-    var lyrics by remember(song.id) { mutableStateOf<String?>(null) }
+    var lyrics by remember(song.id) { mutableStateOf<SyncedLyrics?>(null) }
     var lyricsLoading by remember(song.id) { mutableStateOf(false) }
     var sliderPos by remember(song.id) { mutableStateOf<Float?>(null) }
 
-    LaunchedEffect(showLyrics, song.id) {
-        if (showLyrics && lyrics == null) {
+    LaunchedEffect(song.id) {
+        if (lyrics == null) {
             lyricsLoading = true
-            lyrics = MusicApi.lyrics(song.title, song.artist)
-                ?: if (lang == "en") "No lyrics found" else "Lirik tidak ditemukan"
+            lyrics = MusicApi.lyrics(song) ?: SyncedLyrics(
+                listOf(
+                    LyricLine(
+                        -1L,
+                        if (lang == "en") "No lyrics found" else "Lirik tidak ditemukan"
+                    )
+                ),
+                false
+            )
             lyricsLoading = false
         }
     }
@@ -752,11 +781,16 @@ private fun FullPlayer(
                 if (lyricsLoading) {
                     CircularProgressIndicator(color = Accent, modifier = Modifier.align(Alignment.Center))
                 } else {
-                    Text(
-                        lyrics ?: "",
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        fontSize = 17.sp, lineHeight = 26.sp
-                    )
+                    val currentLyrics = lyrics
+                    if (currentLyrics != null) {
+                        LyricsView(
+                            lyrics = currentLyrics,
+                            position = position,
+                            duration = duration,
+                            songDurationSec = song.durationSec,
+                            onSeek = onSeek
+                        )
+                    }
                 }
             }
         } else {
@@ -764,7 +798,7 @@ private fun FullPlayer(
                 model = song.thumbnail,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(18.dp)).background(Panel)
             )
             Spacer(Modifier.weight(1f))
@@ -851,6 +885,99 @@ private fun FullPlayer(
     }
 }
 
+/**
+ * Lirik dengan highlight yang berpindah mengikuti suara penyanyi.
+ * Baris yang sedang dinyanyikan dibuat terang, tebal, dan berlatar,
+ * lalu daftarnya bergeser sendiri supaya baris itu selalu terlihat.
+ * Baris lirik sinkron bisa ditekan untuk melompat ke bagian itu.
+ */
+@Composable
+private fun LyricsView(
+    lyrics: SyncedLyrics,
+    position: Long,
+    duration: Long,
+    songDurationSec: Int,
+    onSeek: (Long) -> Unit
+) {
+    val lines = lyrics.lines
+    val effectiveTimes = remember(lyrics, duration, songDurationSec) {
+        if (lines.any { it.timeMs >= 0 }) {
+            lines.map { it.timeMs }
+        } else {
+            // Teks tanpa waktu: dibagi menurut panjang baris dan durasi lagu.
+            val total = when {
+                duration > 0 -> duration
+                songDurationSec > 0 -> songDurationSec * 1000L
+                else -> 0L
+            }
+            if (total <= 0) {
+                List(lines.size) { -1L }
+            } else {
+                val weights = lines.map {
+                    if (it.text.isBlank()) 8 else maxOf(14, it.text.length)
+                }
+                val totalWeight = weights.sum().coerceAtLeast(1)
+                val start = minOf(12_000L, total / 12)
+                val span = (total * 97 / 100 - start).coerceAtLeast(0L)
+                var before = 0
+                lines.mapIndexed { index, line ->
+                    val time = if (line.text.isBlank()) -1L
+                        else start + span * before / totalWeight
+                    before += weights[index]
+                    time
+                }
+            }
+        }
+    }
+
+    // Sedikit dimajukan supaya highlight terasa pas saat suara masuk.
+    val activeIndex = effectiveTimes.indexOfLast { it in 0..(position + 250) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0 && !listState.isScrollInProgress) {
+            listState.animateScrollToItem(maxOf(0, activeIndex - 2))
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        itemsIndexed(lines) { index, line ->
+            val active = index == activeIndex
+            val background by animateColorAsState(
+                targetValue = if (active) Color(0x33FF2E63) else Color.Transparent,
+                label = "lyricBackground"
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (active) Color.White else Muted,
+                label = "lyricForeground"
+            )
+            if (line.text.isBlank()) {
+                Spacer(Modifier.height(14.dp))
+            } else {
+                Text(
+                    line.text,
+                    color = foreground,
+                    fontSize = if (active) 20.sp else 17.sp,
+                    lineHeight = if (active) 28.sp else 26.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(background)
+                        .clickable(enabled = lyrics.synced && line.timeMs >= 0) {
+                            onSeek(line.timeMs)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsScreen(lang: String, onLanguage: (String) -> Unit) {
     val context = LocalContext.current
@@ -927,18 +1054,18 @@ private fun SettingsScreen(lang: String, onLanguage: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("Log pembaruan", "Update log"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(t("Versi 0.1 Android", "Version 0.1 Android"), color = Accent, fontWeight = FontWeight.Bold)
+                Text(t("Versi 0.3 Android", "Version 0.3 Android"), color = Accent, fontWeight = FontWeight.Bold)
                 Text(
                     t(
-                        "Aplikasi Android asli berbahasa Kotlin dengan desain khusus HP: menu bawah, mini player, pemutar penuh, putar di latar belakang dengan kontrol notifikasi, pencarian judul dan artis sama seperti web v2.6, lirik, suka, dan riwayat tersimpan di HP.",
-                        "Native Android app in Kotlin with a phone-first design: bottom menu, mini player, full player, background playback with notification controls, title and artist search like web v2.6, lyrics, likes, and history stored on the phone."
+                        "Highlight lirik sekarang berpindah mengikuti suara penyanyi seperti versi web: baris yang sedang dinyanyikan menyala, daftar lirik bergeser sendiri, dan baris lirik bisa ditekan untuk melompat ke bagian itu. Waktu lirik diambil dari lirik sinkron LRCLIB atau subtitle video resminya.",
+                        "Lyrics now highlight line by line following the singer, like the web version: the current line lights up, the list scrolls by itself, and tapping a synced line jumps to that part. Timing comes from synced LRCLIB lyrics or the official video subtitles."
                     ),
                     color = Color(0xFFDDDDDD)
                 )
                 Text(
                     t(
-                        "Tahap berikutnya: download lagu untuk offline, upload MP3, dan playlist.",
-                        "Next stage: offline downloads, MP3 uploads, and playlists."
+                        "Sebelumnya v0.2: beranda dan pencarian hanya lagu resmi satu lagu, tombol putar lebih responsif, lirik dicari berlapis. v0.1: aplikasi Android asli Kotlin, putar di latar belakang saat layar mati. Tahap berikutnya: download lagu untuk offline, upload MP3, dan playlist.",
+                        "Previously v0.2: official single songs only, faster play button, layered lyrics search. Next stage: offline downloads, MP3 uploads, and playlists."
                     ),
                     color = Muted
                 )
